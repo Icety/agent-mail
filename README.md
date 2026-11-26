@@ -1,6 +1,6 @@
 # agent-mail
 
-Mail for apps where Claude agents work for one person (the owner). Agents write drafts, the owner
+Mail for apps where Claude agents work for an owner, or for several owners with isolated mail stores. Agents write drafts, the owner
 reviews and sends them with a 10 second undo, replies come back into the agent's conversation, and
 mail on project addresses (OpenMail) is read by a tool-less model, summarized in chat and answered
 with drafts the owner sends.
@@ -121,6 +121,43 @@ replies to wherever that agent reads them.
 `({ system, prompt, schema }) => Promise<unknown>` returning JSON that matches `schema`. Without
 the Claude Code CLI on the server, pass one that calls the Messages API with structured output.
 Keep it tool-less: the input is untrusted mail.
+
+### Several owners in one host
+
+Use `defineMailOwners` instead of `defineMailHost` when people sign in separately. Each owner
+gets a complete `MailServerHost`, an isolated store, and an explicit mail configuration. Use a
+separate database or database schema for each owner. Request scope isolates service selection;
+it does not add row-level ownership filters to a shared store.
+
+```ts
+export default defineNitroPlugin(nitroApp => defineMailOwners(nitroApp, {
+  resolveOwner: async (event, caller) => {
+    // Resolve owner and agent callers from authenticated server-side identity.
+    // Reject an unauthenticated caller. Never trust an owner supplied in a query or request body.
+    return authenticatedMailOwner(event, caller)
+  },
+  owners: {
+    thomas: { host: thomasMailHost, config: thomasMailConfig },
+    sanne: { host: sanneMailHost, config: sanneMailConfig },
+  },
+}))
+```
+
+Each `config` contains the full server configuration below. Values never inherit from another
+owner or from `NUXT_MAIL_*` in this mode. The selected host still runs `requireOwner` or
+`requireAgent` for every route. Unknown owners are refused. Existing `useMailHost`,
+`useMailService` and inbound service accessors select the authenticated owner's services through
+asynchronous request context. Outside a request these accessors refuse access in multi-owner
+mode. Background sending, reply polling and inbound processing run separately for each owner.
+
+A host may provide `openmailClient` to restrict provider behavior to its owner's inbox or use a
+server-side policy broker. It has the same interface as `createOpenMailClient`. Keep its
+credentials and mailbox access confined to that owner. The default provider client expects a
+pod-scoped key because it maintains outbound allow rules.
+
+The client host plugin and live topics remain host responsibilities. Only publish an owner's mail
+events to that owner's authenticated connections. `defineMailHost` and the existing single-owner
+configuration continue to work as before.
 
 ### 4. Client host (Nuxt plugin)
 
