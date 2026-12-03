@@ -1,7 +1,7 @@
 import type { InboundRepo, MailLinks, MailOwner } from '../ports'
 import type { InboundRow, AddressRow } from '../rows'
 import { addressWire, inboundWire } from '../wire'
-import type { AddressKind, IncomingMail, InboundView, MailAddress, MailAuthorization, MailDraft, MailNeed, MailSlip, MailTopicMap } from '../../shared/types'
+import { isInlineImage, type AddressKind, type IncomingMail, type InboundView, type MailAddress, type MailAuthorization, type MailDraft, type MailNeed, type MailSlip, type MailTopicMap } from '../../shared/types'
 import type { OpenMailClient, OpenMailMessage } from './openmail'
 import type { MailForModel, MailReader } from './reader'
 import { sanitizeLine, sanitizeMail } from './sanitize'
@@ -18,7 +18,7 @@ export class InboundError extends Error {
 
 export interface InboundDeps {
   repo: InboundRepo
-  client: Pick<OpenMailClient, 'listInboxes' | 'unreadThreads' | 'threadMessages' | 'rawHeaders' | 'markThreadRead'>
+  client: Pick<OpenMailClient, 'listInboxes' | 'unreadThreads' | 'threadMessages' | 'rawHeaders' | 'markThreadRead' | 'attachment'>
   reader: MailReader
   now: () => Date
   owner: MailOwner
@@ -320,6 +320,20 @@ export const createInboundService = (deps: InboundDeps) => {
     syncAddresses, processThread, catchUp, maybeDigest, draftReply, redraft, markDone, replied,
     list: async (view: InboundView): Promise<IncomingMail[]> => wire(await repo.listInbound({ view })),
     get: async (id: string): Promise<IncomingMail> => inboundWire(await requireInbound(id), await repo.draftsFor(id)),
+    // The owner opens one attachment, by its place in the mail. Only its description is stored, so the
+    // file comes from OpenMail each time. Agents and the reader never get it.
+    attachment: async (id: string, index: number): Promise<{ filename: string, contentType: string, inline: boolean, bytes: Uint8Array }> => {
+      const row = await requireInbound(id)
+      const known = row.attachments[index]
+      if (!known) throw new InboundError(404, 'Attachment not found')
+      const unavailable = (): never => { throw new InboundError(502, 'The attachment could not be loaded. Try again') }
+      const message = (await deps.client.threadMessages(row.threadId).catch(unavailable)).find(m => m.id === row.openmailMessageId)
+      const file = message?.attachments?.find(a => a.sizeBytes === known.sizeBytes && sanitizeLine(a.filename, 200) === known.filename)
+      if (!file) throw new InboundError(404, 'Attachment not found')
+      const bytes = await deps.client.attachment(row.openmailMessageId, file.id ?? file.filename).catch(unavailable)
+      const inline = isInlineImage(known.contentType)
+      return { filename: known.filename, contentType: inline ? known.contentType : 'application/octet-stream', inline, bytes }
+    },
     // Agents (internal token) read the inbox and close mail, audited as theirs. Nothing else.
     agentList: async (scope: AgentScope, opts: { view: InboundView, from?: string }): Promise<IncomingMail[]> => {
       await authorized(scope, 'readInbox')

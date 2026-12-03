@@ -223,6 +223,10 @@ export interface InboundAttachment {
   contentType: string
   sizeBytes: number
 }
+// Attachments come from strangers. Only these formats are shown in the page; anything else (SVG and
+// HTML can run script on our origin) is a download.
+const INLINE_IMAGES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
+export const isInlineImage = (contentType: string): boolean => INLINE_IMAGES.includes(contentType.toLowerCase())
 
 export interface MailAddress {
   id: string

@@ -7,6 +7,8 @@ export interface OpenMailInbox {
   displayName: string | null
 }
 export interface OpenMailAttachment {
+  // Missing on older messages; the filename selects the file there.
+  id?: string
   filename: string
   contentType?: string
   sizeBytes: number
@@ -77,6 +79,13 @@ export const createOpenMailClient = (opts: { apiKey: string, baseUrl: string, po
       const raw = await res.text()
       const end = raw.search(/\r?\n\r?\n/)
       return end === -1 ? raw : raw.slice(0, end)
+    },
+    attachment: async (messageId: string, attachment: string): Promise<Uint8Array> => {
+      const res = await doFetch(`${opts.baseUrl}/v1/attachments/${id(messageId)}/${id(attachment)}`, {
+        headers: { Authorization: `Bearer ${opts.apiKey}` }, signal: AbortSignal.timeout(60_000),
+      })
+      if (!res.ok) throw new OpenMailError(res.status, 'attachment_unavailable', `OpenMail answered ${res.status} for the attachment`)
+      return new Uint8Array(await res.arrayBuffer())
     },
     markThreadRead: (threadId: string): Promise<unknown> => request('PATCH', `/v1/threads/${id(threadId)}`, { isRead: true }),
     allowOutbound: async (value: string): Promise<void> => {

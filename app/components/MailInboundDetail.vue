@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import type { IncomingMail, MailDraft } from '../../shared/types'
+import { isInlineImage, type IncomingMail, type MailDraft } from '../../shared/types'
 import { categoryPill, domainOf } from '../utils/inboundView'
 import { mailErrorMessage } from '../utils/mailApi'
 
-// One inbound mail as plain text (links are not clickable, attachments are not opened), and the
+// One inbound mail as plain text (links are not clickable) with its attachments, and the
 // only way to answer it: the reader drafts a reply from the owner's instruction, the owner reviews and sends.
 // `back`: where the page header's back button goes (phone); on a desktop the list sits next to it.
 const props = withDefaults(defineProps<{ id: string, back?: string, aside?: boolean }>(), { back: '/mail/inbox', aside: false })
@@ -13,6 +13,7 @@ const { data: mail, error, refresh } = await useFetch<IncomingMail>(() => `/api/
 const host = useMailClientHost()
 useHead({ title: computed(() => `${mail.value?.subject ?? 'Mail'} · ${host.appName}`) })
 useMailLive('mail.inbound', data => { if (!data || data.inboundId === id.value) void refresh() })
+const attachmentUrl = (index: number): string => `/api/mail/inbound/${encodeURIComponent(id.value)}/attachments/${index}`
 
 const canReply = computed(() => mail.value?.category !== 'intake' && mail.value?.category !== 'noise')
 const instruction = ref('')
@@ -100,8 +101,22 @@ const done = async () => {
         <h2 class="text-sm font-medium text-mail-ink-3">The mail, as plain text</h2>
         <p class="mt-2 whitespace-pre-wrap break-words text-sm">{{ mail.body || '(empty)' }}</p>
         <div v-if="mail.attachments.length" class="mt-4 border-t border-mail-line pt-3 text-sm">
-          <p class="text-mail-ink-3">Attachments (not opened by {{ host.appName }}):</p>
-          <p v-for="a in mail.attachments" :key="a.filename" class="break-all">{{ a.filename }} · {{ Math.ceil(a.sizeBytes / 1024) }} KB</p>
+          <h3 class="text-mail-ink-3">Attachments</h3>
+          <ul class="mt-2 flex flex-col gap-3">
+            <li v-for="(a, i) in mail.attachments" :key="i">
+              <a
+                :href="attachmentUrl(i)" :target="isInlineImage(a.contentType) ? '_blank' : undefined" rel="noopener noreferrer"
+                class="inline-flex min-h-11 max-w-full flex-col items-start justify-center gap-2 rounded-mail-control"
+              >
+                <img v-if="isInlineImage(a.contentType)" :src="attachmentUrl(i)" alt="" loading="lazy" class="max-h-96 max-w-full rounded-mail-control border border-mail-line">
+                <span class="inline-flex items-center gap-2">
+                  <UIcon :name="isInlineImage(a.contentType) ? 'i-lucide-image' : 'i-lucide-download'" class="size-4 shrink-0" />
+                  <span class="break-all underline underline-offset-4">{{ a.filename }}</span>
+                  <span class="shrink-0 text-mail-ink-3">{{ Math.ceil(a.sizeBytes / 1024) }} KB</span>
+                </span>
+              </a>
+            </li>
+          </ul>
         </div>
       </section>
 

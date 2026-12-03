@@ -223,7 +223,7 @@ Give agents `lib/mail.sh` (or the routes directly) with `MAIL_API_URL`, `MAIL_TO
 Owner (`requireOwner`): `GET /api/mail/drafts|sent|replies|summary|senders|addresses|inbound`,
 `PATCH /api/mail/drafts/:id`, `POST /api/mail/drafts/:id/send|undo|discard|restore|revise|stop-revise|mark-sent`,
 `GET /api/mail/threads/:draftId`, `POST /api/mail/replies/:id/read`, `POST|DELETE /api/mail/senders`,
-`PATCH /api/mail/addresses/:id`, `GET /api/mail/inbound/:id`, `POST /api/mail/inbound/:id/draft|done`.
+`PATCH /api/mail/addresses/:id`, `GET /api/mail/inbound/:id`, `GET /api/mail/inbound/:id/attachments/:index`, `POST /api/mail/inbound/:id/draft|done`.
 
 Agents (`requireAgent`): `GET|POST /api/internal/mail/drafts`, `POST /api/internal/mail/drafts/:id/revision`,
 `GET /api/internal/mail/replies`, `POST /api/internal/mail/replies/:id/note`,

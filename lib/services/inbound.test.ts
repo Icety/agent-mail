@@ -27,6 +27,7 @@ const setup = async (threads: Record<string, OpenMailMessage[]>, headers: Record
     unreadThreads: async (inboxId: keyof typeof inboxes) => Object.keys(threads).filter(t => threads[t]![0]!.toAddr === inboxes[inboxId]).map(id => ({ id })),
     threadMessages: async (threadId: string) => threads[threadId] ?? [],
     rawHeaders: async (id: string) => headers[id] ?? '',
+    attachment: async (messageId: string, attachment: string) => new TextEncoder().encode(`${messageId}/${attachment}`),
     markThreadRead: async (threadId: string) => { read.push(threadId) },
     allowOutbound: async () => {},
     send: async (inboxId: string, mail: OpenMailSend) => { sends.push({ inboxId, mail }); return { id: `out_${sends.length}`, threadId: mail.threadId ?? 'new' } },
@@ -52,6 +53,23 @@ const setup = async (threads: Record<string, OpenMailMessage[]>, headers: Record
     auditLines: opened.auditLines, leoId: 'leo', leoConversation: () => fake.messages.find(m => m.conversationId === 'main:leo')?.conversationId ?? '',
     leoChat: () => fake.chatOf('leo'), assistantChat: () => fake.chatOf(null), systemNotes: () => fake.notes() }
 }
+
+test('an attachment is fetched from its own mail, and only real image formats are shown in the page', async () => {
+  const file = (id: string, filename: string, contentType: string, sizeBytes: number) => ({ id, filename, contentType, sizeBytes })
+  const f = await setup({ thr_1: [
+    message('msg_1', 'thr_1', { attachments: [file('old', 'photo.jpg', 'image/jpeg', 3)] }),
+    message('msg_2', 'thr_1', { attachments: [file('svg', 'logo.svg', 'image/svg+xml', 5), file('new', 'photo.jpg', 'image/jpeg', 3)] }),
+  ] })
+  await f.inbound.processThread('thr_1', 'inb_hello')
+  const mail = (await f.inbound.list('all')).find(m => m.subject === 'Subject msg_2')!
+
+  const photo = await f.inbound.attachment(mail.id, 1)
+  expect(new TextDecoder().decode(photo.bytes)).toBe('msg_2/new')
+  expect(photo).toMatchObject({ contentType: 'image/jpeg', inline: true })
+  // An SVG can run script on our origin, so it is a download with a neutral type.
+  expect(await f.inbound.attachment(mail.id, 0)).toMatchObject({ contentType: 'application/octet-stream', inline: false })
+  await expect(f.inbound.attachment(mail.id, 2)).rejects.toMatchObject({ statusCode: 404 })
+})
 
 test('each mail is handled once, noise waits for one daily digest, and a failing reader still tells the owner', async () => {
   const f = await setup({
